@@ -4,6 +4,7 @@
 #
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from bluemira.display import plot_2d
 from bluemira.geometry.face import BluemiraFace
 from bluemira.geometry.tools import make_polygon
 from bluemira.structural.crosssection import (
+    AnalyticalCompositeCrossSection,
     AnalyticalCrossSection,
     CircularBeam,
     CircularHollowBeam,
@@ -135,6 +137,27 @@ class TestAnalytical:
         assert np.allclose([beam.i_yy, beam.i_zz], i_exact)
         assert np.allclose([beam.qyy, beam.qzz], 0.375)
         assert np.isclose(beam.j, 0.75**4 / (14.123 * 2 * i_exact))
+
+    def test_composite_does_not_count_inner_region_twice(self):
+        outer, inner = RectangularBeam(1, 1), RectangularBeam(0.5, 0.5)
+        materials = [
+            SimpleNamespace(
+                youngs_modulus=lambda _, e=e: e,
+                shear_modulus=lambda _, g=g: g,
+                density=lambda _, rho=rho: rho,
+            )
+            for e, g, rho in [(200, 80, 8), (100, 40, 9)]
+        ]
+        beam = AnalyticalCompositeCrossSection(
+            BluemiraFace([outer.geometry.boundary[0], inner.geometry.boundary[0]]),
+            materials,
+            None,
+        )
+        ei = 200 * (outer.i_yy - inner.i_yy) + 100 * inner.i_yy
+        assert np.isclose(beam.area, 1)
+        assert np.isclose(beam.ea, 200 * 0.75 + 100 * 0.25)
+        assert np.isclose(beam.rho, 8 * 0.75 + 9 * 0.25)
+        assert np.allclose([beam.ei_yy, beam.ei_zz], ei)
 
 
 class TestRotation:

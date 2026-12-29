@@ -489,7 +489,7 @@ class AnalyticalCompositeCrossSection(CrossSection):
         if len(materials) != n:
             raise StructuralError(f"Need {n} materials for this geometry.")
 
-        outer = AnalyticalCrossSection(BluemiraFace(geometry.boundary[0]))
+        outer = AnalyticalCrossSection(geometry)  # without the inner regions
         inners = []
         for wire in geometry.boundary[1:]:
             face = BluemiraFace(wire)
