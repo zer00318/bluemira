@@ -27,7 +27,23 @@ class TestIbeam:
         assert i_beam.area == pytest.approx(0.75, rel=0, abs=EPS)
         assert i_beam.i_yy == pytest.approx(0.078125, rel=0, abs=EPS)
         assert i_beam.i_zz == pytest.approx(0.046875, rel=0, abs=EPS)
-        assert np.isclose(i_beam.j, 114583333333.3333e-12)
+        assert np.isclose(i_beam.j, (2 * 1 * 0.25**3 + (1 - 0.25) * 0.5**3) / 3)
+
+    @pytest.mark.parametrize(
+        ("base", "depth", "flange", "web"),
+        [(0.15, 0.3, 0.01, 0.0075), (0.3, 0.3, 0.02, 0.01), (0.2, 0.4, 0.008, 0.012)],
+    )
+    def test_thin_walled_torsion(self, base, depth, flange, web):
+        """
+        The torsional constant of a thin-walled open section is close to the sum of
+        those of its rectangular parts.
+        """
+        i_beam = IBeam(base, depth, flange, web)
+        j_parts = (
+            2 * RectangularBeam(base, flange).j
+            + RectangularBeam(web, depth - 2 * flange).j
+        )
+        assert np.isclose(i_beam.j, j_parts, rtol=0.1, atol=0)
 
     def test_plot(self):
         i_beam = IBeam(1, 1, 0.25, 0.5)
@@ -86,6 +102,19 @@ class TestAnalytical:
         custom_beam = AnalyticalCrossSection(ch_beam.geometry, n_discr=500)
         for k in ["area", "centroid", "i_yy", "i_zz", "i_zy", "qyy", "qzz", "ry", "rz"]:
             assert np.allclose(getattr(ch_beam, k), getattr(custom_beam, k), rtol=1e-4)
+
+    @pytest.mark.parametrize(
+        ("beam_type", "dimensions"),
+        [(RectangularBeam, (0.5, 0.4)), (CircularHollowBeam, (0.4, 0.5))],
+    )
+    def test_properties_do_not_depend_on_position(self, beam_type, dimensions):
+        beam = beam_type(*dimensions)
+        centred = AnalyticalCrossSection(beam.geometry)
+        geometry = beam.geometry.copy()
+        geometry.translate((0, 5, -3))
+        moved = AnalyticalCrossSection(geometry)
+        for k in ["area", "i_yy", "i_zz", "ry", "rz", "j"]:
+            assert np.isclose(getattr(centred, k), getattr(moved, k))
 
 
 class TestRotation:

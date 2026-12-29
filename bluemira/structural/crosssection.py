@@ -31,18 +31,19 @@ def _calculate_properties(y, z):
     """
     Calculate cross-sectional properties for arbitrary polygons.
     """
-    q_zz, q_yy, i_zz, i_yy, i_zy = 0, 0, 0, 0, 0
+    area, q_zz, q_yy, i_zz, i_yy, i_zy = 0, 0, 0, 0, 0, 0
 
     for i in range(len(y) - 1):  # zip is slow in numba
         y1, y2 = y[i], y[i + 1]
         z1, z2 = z[i], z[i + 1]
         d_area = y1 * z2 - y2 * z1
+        area += d_area
         q_zz += (y2 + y1) * d_area
         q_yy += (z2 + z1) * d_area
         i_zz += (y1**2 + y1 * y2 + y2**2) * d_area
         i_yy += (z1**2 + z1 * z2 + z2**2) * d_area
         i_zy += (z1 * y2 + 2 * z1 * y1 + 2 * z2 * y2 + z2 * y1) * d_area
-    return q_zz / 6, q_yy / 6, i_zz / 12, i_yy / 12, i_zy / 24
+    return area / 2, q_zz / 6, q_yy / 6, i_zz / 12, i_yy / 12, i_zy / 24
 
 
 def _transform_properties(izz, iyy, izy, alpha):
@@ -315,7 +316,7 @@ class IBeam(CrossSection):
         self.i_yy = (b * d**3 - h**3 * (b - t)) / 12
         self.i_zz = (2 * s * b**3 + h * t**3) / 12
         self.i_zy = 0.0
-        self.j = (2 * b * t**3 + (d - s) * t**3) / 3
+        self.j = (2 * b * s**3 + (d - s) * t**3) / 3
         self.ry = np.sqrt(self.i_yy / self.area)
         self.rz = np.sqrt(self.i_zz / self.area)
         self.qyy = 0  # Centred about (0, 0)
@@ -402,14 +403,19 @@ class AnalyticalCrossSection(CrossSection):
             self.geometry.boundary[0].discretise(ndiscr=n_discr, byedges=True).yz
         )
 
-        q_zz_o, q_yy_o, i_zz_o, i_yy_o, i_zy_o = _calculate_properties(self.y, self.z)
+        area_o, q_zz_o, q_yy_o, i_zz_o, i_yy_o, i_zy_o = _calculate_properties(
+            self.y, self.z
+        )
 
         if len(self.geometry.boundary) > 1:
             # Cut out any holes in the face
             for wire in self.geometry.boundary[1:]:
                 y, z = wire.discretise(ndiscr=n_discr, byedges=True).yz
-                q_zz_i, q_yy_i, i_zz_i, i_yy_i, i_zy_i = _calculate_properties(y, z)
+                area_i, q_zz_i, q_yy_i, i_zz_i, i_yy_i, i_zy_i = _calculate_properties(
+                    y, z
+                )
 
+                area_o -= area_i
                 q_zz_o -= q_zz_i
                 q_yy_o -= q_yy_i
                 i_zz_o -= i_zz_i
@@ -418,13 +424,15 @@ class AnalyticalCrossSection(CrossSection):
                 self.y = np.append(self.y, y)
                 self.z = np.append(self.z, z)
 
-        cy = q_zz_o / area
-        cz = q_yy_o / area
+        # The properties above are those of the discretised geometry, so its area must
+        # be used here to shift them to the centroid
+        cy = q_zz_o / area_o
+        cz = q_yy_o / area_o
         self.centroid_geom = (cy, cz)
 
-        self.i_yy = i_yy_o - area * cz**2
-        self.i_zz = i_zz_o - area * cy**2
-        self.i_zy = i_zy_o - area * cz * cy
+        self.i_yy = i_yy_o - area_o * cz**2
+        self.i_zz = i_zz_o - area_o * cy**2
+        self.i_zy = i_zy_o - area_o * cz * cy
         self.qyy = q_yy_o
         self.qzz = q_zz_o
         self.ry = np.sqrt(self.i_yy / area)
@@ -432,7 +440,7 @@ class AnalyticalCrossSection(CrossSection):
 
         # OK so there is no cute general polygon form for J... need FE!
         # St Venant approach
-        self.j = self.area**4 / (j_opt_var * (i_yy_o + i_zz_o))
+        self.j = self.area**4 / (j_opt_var * (self.i_yy + self.i_zz))
 
 
 class AnalyticalCompositeCrossSection(CrossSection):
