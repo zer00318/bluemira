@@ -10,6 +10,8 @@ import pytest
 
 from bluemira.base.constants import EPS
 from bluemira.display import plot_2d
+from bluemira.geometry.face import BluemiraFace
+from bluemira.geometry.tools import make_polygon
 from bluemira.structural.crosssection import (
     AnalyticalCrossSection,
     CircularBeam,
@@ -115,6 +117,24 @@ class TestAnalytical:
         moved = AnalyticalCrossSection(geometry)
         for k in ["area", "i_yy", "i_zz", "ry", "rz", "j"]:
             assert np.isclose(getattr(centred, k), getattr(moved, k))
+
+    @pytest.mark.parametrize("flip_outer", [False, True])
+    @pytest.mark.parametrize("flip_inner", [False, True])
+    def test_properties_do_not_depend_on_outline_direction(self, flip_outer, flip_inner):
+        square = np.array([[0, 0, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1]])
+        outer, inner = square, 0.5 * square + [0, 0.25, 0.25]
+        beam = AnalyticalCrossSection(
+            BluemiraFace([
+                make_polygon(outer[::-1] if flip_outer else outer, closed=True),
+                make_polygon(inner[::-1] if flip_inner else inner, closed=True),
+            ])
+        )
+        i_exact = (1 - 0.5**4) / 12
+        assert np.isclose(beam.area, 0.75)
+        assert np.allclose(beam.centroid_geom, 0.5)
+        assert np.allclose([beam.i_yy, beam.i_zz], i_exact)
+        assert np.allclose([beam.qyy, beam.qzz], 0.375)
+        assert np.isclose(beam.j, 0.75**4 / (14.123 * 2 * i_exact))
 
 
 class TestRotation:

@@ -43,7 +43,16 @@ def _calculate_properties(y, z):
         i_zz += (y1**2 + y1 * y2 + y2**2) * d_area
         i_yy += (z1**2 + z1 * z2 + z2**2) * d_area
         i_zy += (z1 * y2 + 2 * z1 * y1 + 2 * z2 * y2 + z2 * y1) * d_area
-    return area / 2, q_zz / 6, q_yy / 6, i_zz / 12, i_yy / 12, i_zy / 24
+    # A clockwise outline gives all of these with the opposite sign
+    sign = np.sign(area)
+    return (
+        sign * area / 2,
+        sign * q_zz / 6,
+        sign * q_yy / 6,
+        sign * i_zz / 12,
+        sign * i_yy / 12,
+        sign * i_zy / 24,
+    )
 
 
 def _transform_properties(izz, iyy, izy, alpha):
